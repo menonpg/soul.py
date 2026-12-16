@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from rag_memory import RAGMemory, BM25
 from rlm_memory import RLMMemory
 from graph_memory import GraphMemory, RLMGraphMemory
+from xmemory import XMemory
 from router import classify
 
 
@@ -122,6 +123,7 @@ class HybridAgent:
         soul_path: Path to SOUL.md
         memory_path: Path to MEMORY.md
         mode: "auto" | "rag" | "rlm" | "graph" | "graph-regex" | "rlm-graph" | "rlm-graph-regex"
+              | "xmemory" | "xmemory-llm"
         provider: "anthropic" | "gemini" | "openai" | "openai-compatible"
         api_key: API key for the provider (or use env var)
         base_url: For openai-compatible, the base URL (e.g., http://localhost:11434/v1)
@@ -248,6 +250,16 @@ class HybridAgent:
                     llm_model=self.router_model,
                 )
 
+        # xMemory — hierarchical decouple-then-aggregate memory (v0.2.0)
+        if self.mode in ("xmemory", "xmemory-llm"):
+            xmem_mode = "llm" if self.mode == "xmemory-llm" else "regex"
+            self._xmemory = XMemory(
+                memory_path=str(self.memory_path),
+                mode=xmem_mode,
+                llm_client=self._client if xmem_mode == "llm" else None,
+                llm_model=self.router_model,
+            )
+
     def _read_soul(self):
         return self.soul_path.read_text().strip()
 
@@ -271,8 +283,35 @@ class HybridAgent:
             route = "GRAPH"
         elif self.mode in ("rlm-graph", "rlm-graph-regex"):
             route = "RLM_GRAPH"
+        elif self.mode in ("xmemory", "xmemory-llm"):
+            route = "XMEMORY"
         else:
             route = "EXHAUSTIVE" if self.mode == "rlm" else "FOCUSED"
+
+        if route == "XMEMORY":
+            # xMemory path — hierarchical decouple-then-aggregate retrieval
+            t1 = time.time()
+            xmem_context = self._xmemory.retrieve(question)
+            retrieval_ms = int((time.time()-t1)*1000)
+
+            system = f"{self._read_soul()}\n\n---\n\n{xmem_context}"
+            self._history.append({"role":"user","content":question})
+            answer = self._client.messages_create(
+                model=self.chat_model, max_tokens=512,
+                messages=self._history, system=system,
+            )
+            self._history.append({"role":"assistant","content":answer})
+
+            if remember:
+                self._xmemory.append(f"Q: {question}\nA: {answer}")
+
+            return {
+                "answer": answer, "route": f"XMEMORY ({self.mode})",
+                "router_ms": router_ms, "retrieval_ms": retrieval_ms,
+                "total_ms": int((time.time()-t0)*1000),
+                "rag_context": None, "rlm_meta": None,
+                "xmemory_stats": self._xmemory.stats(),
+            }
 
         if route == "GRAPH":
             # Graph-only path

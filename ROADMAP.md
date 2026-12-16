@@ -71,6 +71,7 @@ A standalone PyPI library for auto-generating semantic layers from any database 
 |--------|---------|-------|
 | ✅ | Timestamped logging | Conversation history |
 | ✅ | RAG + RLM routing | Auto query classification |
+| ✅ | **xMemory (v0.3.0 SHIPPED)** | Hierarchical decouple-then-aggregate retrieval, see below |
 | 🔲 | **Modulizer (zero-deps)** | Auto-segment large files into indexed modules |
 | 🔲 | Auto summarization | Compress old memories |
 | 🔲 | Importance scoring | Prioritize key facts |
@@ -78,6 +79,34 @@ A standalone PyPI library for auto-generating semantic layers from any database 
 | 🔲 | Archive-before-prune | Index to vector DB before deleting old files |
 | 🔲 | Frozen storage | S3/GCS backup hook for disaster recovery |
 | 🔲 | Export/import | Backup & restore |
+
+---
+
+## 🧩 xMemory (v0.3.0 SHIPPED! 🎉)
+
+Hierarchical agent-memory retrieval, inspired by "Beyond RAG for Agent Memory: Retrieval
+by Decoupling and Aggregation" (Hu et al., NeurIPS 2026, [arXiv:2602.02007](https://arxiv.org/abs/2602.02007)).
+
+**Why:** `rag_memory.py`'s flat top-k search assumes a large, heterogeneous document
+corpus — the opposite shape of MEMORY.md, which is a single bounded, evolving stream
+with highly correlated/near-duplicate entries (the same project restated across
+sessions). xMemory segments entries, decouples them into atomic facts, and aggregates
+related facts into topic groups — then retrieves top-down (compact group summary first,
+expand to raw facts only when the summary doesn't carry enough distinguishing detail).
+
+**Install:** included in `soul-agent` core (no extra dependency — `mode="xmemory"` on `HybridAgent`)
+
+| Status | Feature | Notes |
+|--------|---------|-------|
+| ✅ | Regex decoupling | Zero LLM cost, bullet/sentence splitting + heading-based grouping |
+| ✅ | LLM decoupling | `mode="xmemory-llm"` — higher-quality atomic fact extraction + topic labeling |
+| ✅ | Persistent hierarchy | JSON sidecar cache, incremental re-sync (not full rebuild per query) |
+| ✅ | Top-down retrieval | Compact group summaries first, raw-component expansion only when needed |
+| ✅ | Near-duplicate merging | Collapses "Project X" / "Project X (update)" into one group |
+| 🔲 | LLM-based group re-balancing | Periodically re-cluster groups that have grown too large/mixed |
+| 🔲 | Cross-group relationship edges | Bridge xMemory with graph_memory.py's entity graph |
+
+
 
 ---
 
